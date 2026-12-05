@@ -43,9 +43,20 @@ async function loadWorlds(){
 picker.onchange=()=>{world=worlds.find(w=>w.id===picker.value)||null;say('');ui();};
 $('login').onsubmit=async e=>{e.preventDefault();const button=$('login').querySelector('button');button.disabled=true;try{const s=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:config.communityEmail,password:$('password').value})});if(s.user?.id!==uid)throw Error();session=s;authGeneration++;$('password').value='';ui();await loadWorlds();}catch(err){console.error(err);$('notice').textContent=session?'Anmeldung erfolgreich, Welten konnten nicht geladen werden: '+err.message:'Anmeldung fehlgeschlagen.';}finally{button.disabled=false;}};
 $('logout').onclick=async()=>{try{await api('/auth/v1/logout',{method:'POST'});}catch{}session=null;authGeneration++;world=null;worlds=[];say('');ui();};
-statusButton.onclick=async()=>{const selected=world;if(!selected?.is_active||!selected.server_address)return;say('Server wird abgefragt …');statusButton.disabled=true;try{const r=await fetch('https://api.mcsrvstat.us/3/'+encodeURIComponent(selected.server_address));if(!r.ok)throw Error();const d=await r.json();if(world===selected)say(d.online?'Online · '+(d.players?.online??'?')+'/'+(d.players?.max??'?')+' Spieler'+(d.players?.list?.length?' · '+d.players.list.map(p=>p.name).join(', '):''):'Server offline oder nicht erreichbar.');}catch{if(world===selected)say('Status konnte nicht abgefragt werden.');}finally{if(world===selected)statusButton.disabled=false;}};
+let statusRequest=0;
+async function refreshStatus(){
+ const selected=world;if(!session||!selected?.is_active||!selected.server_address||statusButton.disabled)return;
+ const seq=++statusRequest;statusButton.disabled=true;say('Server wird abgefragt …');
+ try{const r=await fetch('https://api.mcstatus.io/v2/status/java/'+encodeURIComponent(selected.server_address),{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();
+ if(world===selected&&seq===statusRequest&&session){const names=(d.players?.list||[]).map(p=>p.name_clean||p.name_raw).filter(Boolean);const stamp=d.retrieved_at?new Date(d.retrieved_at).toLocaleTimeString('de-CH'):new Date().toLocaleTimeString('de-CH');
+ say((d.online?'Online · '+(d.players?.online??'?')+'/'+(d.players?.max??'?')+' Spieler'+(names.length?' · '+names.join(', '):d.players?.online>0?' · Namen nicht verfügbar':''):'Server offline oder nicht erreichbar.')+' · Datenstand '+stamp);}}
+ catch{if(world===selected&&seq===statusRequest&&session)say('Status konnte nicht abgefragt werden.');}
+ finally{if(world===selected&&seq===statusRequest&&session)statusButton.disabled=false;}
+}
+statusButton.onclick=refreshStatus;
+setInterval(()=>{if(session&&current==='Server & Community'&&!document.hidden)refreshStatus();},60000);
 mapButton.onclick=()=>{try{const url=new URL(world.map_url);if(!['http:','https:'].includes(url.protocol))throw Error();window.open(url.href,'_blank','noopener,noreferrer');}catch{say('BlueMap-Adresse fehlt oder ist ungültig.');}};
-const groups={'Organisation':['Server & Community','Wiki'],'Spielwelt':['Bauprojekte','Ideen','Checklisten','Archiv','Marktplatz','Orte','Winteralbum'],'Spieler':['Spielerprofile','Ranglisten','Errungenschaften']};
+const groups={'Organisation':['Server & Community','BlueMap','Wiki'],'Spielwelt':['Bauprojekte','Ideen','Checklisten','Archiv','Marktplatz','Orte','Winteralbum'],'Spieler':['Spielerprofile','Ranglisten','Errungenschaften']};
 let group='Organisation';
 const mainNav=el('div'),subNav=el('div');mainNav.className='main-nav';subNav.className='sub-nav';$('tabs').append(mainNav,subNav);
 const serverPanel=el('section');serverPanel.className='server-panel';
@@ -76,7 +87,17 @@ async function render(){
  const run=++generation, name=current, spec=areas[name], selected=world,w=$('workspace');
  w.replaceChildren(el('h3',name));paintNav();
  if(!session){w.append(el('p','Melde dich an, um Community-Inhalte anzusehen.'));return;}
- if(name==='Server & Community'){w.append(serverPanel);if(selected){serverHeading.textContent='Server & Online-Spieler · '+selected.name;const address=el('p',selected.server_address?'Serveradresse: '+selected.server_address:'Serveradresse noch nicht hinterlegt.');serverPanel.querySelector('.server-address')?.remove();address.className='server-address';serverHeading.after(address);}else{serverHeading.textContent='Server & Online-Spieler';serverPanel.querySelector('.server-address')?.remove();}communityLinks(w);return;}
+ if(name==='Server & Community'){w.append(serverPanel);if(selected){serverHeading.textContent='Server & Online-Spieler · '+selected.name;const address=el('p',selected.server_address?'Serveradresse: '+selected.server_address:'Serveradresse noch nicht hinterlegt.');serverPanel.querySelector('.server-address')?.remove();address.className='server-address';serverHeading.after(address);}else{serverHeading.textContent='Server & Online-Spieler';serverPanel.querySelector('.server-address')?.remove();}communityLinks(w);if(selected&&selected.is_active)refreshStatus();return;}
+ if(name==='BlueMap'){
+ w.append(el('p',selected?.name||'Keine Welt geladen.'));
+ if(!selected?.is_active||!selected.map_url){w.append(el('p','Für diese Welt ist keine aktive Karte hinterlegt.'));return;}
+ let url;try{url=new URL(selected.map_url);if(!['http:','https:'].includes(url.protocol))throw Error();}catch{w.append(el('p','Ungültige Kartenadresse.'));return;}
+ const external=el('a','Karte separat öffnen');external.href=url.href;external.target='_blank';external.rel='noopener noreferrer';w.append(external);
+ if(url.protocol!=='https:'){w.append(el('p','Die integrierte Karte benötigt HTTPS. Bis dahin kannst du die Karte separat öffnen.'));return;}
+ const wrap=el('div');wrap.style.cssText='position:relative;background:#17374e;border-radius:10px;overflow:hidden;margin-top:12px';
+ const full=el('button','Vollbild');full.type='button';full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await wrap.requestFullscreen();}catch{full.textContent='Vollbild nicht verfügbar';}};
+ const iframe=el('iframe');iframe.src=url.href;iframe.title='Interaktive BlueMap';iframe.allowFullscreen=true;iframe.referrerPolicy='no-referrer';iframe.style.cssText='display:block;width:100%;height:65vh;border:0';wrap.append(full,iframe);wrap.addEventListener('fullscreenchange',()=>{iframe.style.height=document.fullscreenElement===wrap?'calc(100vh - 55px)':'65vh';full.textContent=document.fullscreenElement===wrap?'Vollbild verlassen':'Vollbild';});w.append(wrap,el('p','BlueMap aktualisiert Live-Daten selbst. Die Karte wird nicht automatisch komplett neu geladen.'));return;
+ }
  if(!selected){w.append(el('p','Keine Welt geladen.'));return;}
  w.append(el('p',name==='Wiki'?'Projektweit · für beide Welten':selected.name));
  const active=()=>run===generation&&!!session;
