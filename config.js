@@ -4,5 +4,5 @@ export const config = {
   supabasePublishableKey: "sb_publishable_ZBE-zOHPUNJ3ws157CkiwA_zN50LmJo",
   serverAddress: "",
   blueMapUrl: "",
-  communityEmail: "community@example.invalid"
+  communityEmail: "community@ergo0o.example"
 };
