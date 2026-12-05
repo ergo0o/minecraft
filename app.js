@@ -25,13 +25,14 @@ async function api(path,opts={}){
 }
 const list=(table,filter='')=>api('/rest/v1/'+table+'?select=*'+(filter?'&'+filter:''));
 const write=(table,method,data,id)=>api('/rest/v1/'+table+(id?'?id=eq.'+encodeURIComponent(id):''),{method,headers:{Prefer:'return=minimal'},...(data?{body:JSON.stringify(data)}:{})});
-const picker=el('select');picker.setAttribute('aria-label','Minecraft-Welt');const worldLabel=el('label','Minecraft-Welt');worldLabel.append(picker);$('status').before(worldLabel);worldLabel.hidden=true;
-const say=t=>$('statusResult').textContent=t;
+const statusButton=$('status'), mapButton=$('map'), statusOutput=$('statusResult');
+const picker=el('select');picker.setAttribute('aria-label','Minecraft-Welt');const worldLabel=el('label','Minecraft-Welt');worldLabel.append(picker);statusButton.before(worldLabel);worldLabel.hidden=true;
+const say=t=>statusOutput.textContent=t;
 function ui(){
- $('login').hidden=!!session;$('logout').hidden=!session;worldLabel.hidden=!session;
- $('tabs').hidden=!session;$('status').disabled=!session||!world?.is_active||!world.server_address;$('map').disabled=!session||!world?.is_active||!world.map_url;
+ $('login').hidden=!!session;$('logout').hidden=!session;worldLabel.hidden=!session;picker.disabled=!worlds.length;
+ $('tabs').hidden=!session;statusButton.disabled=!session||!world?.is_active||!world.server_address;mapButton.disabled=!session||!world?.is_active||!world.map_url;
  $('notice').textContent=session?'Community-Zugang aktiv.':'Mit dem Community-Passwort anmelden.';
- render();
+ render().catch(err=>{console.error(err);$('workspace').replaceChildren(el('p','Oberfläche konnte nicht geladen werden: '+err.message));});
 }
 async function loadWorlds(){
  const token=authGeneration;const rows=await list('worlds','project_id=eq.'+project+'&order=environment.desc');
@@ -40,16 +41,16 @@ async function loadWorlds(){
  world=worlds.find(w=>w.is_active)||worlds[0]||null;if(world)picker.value=world.id;ui();
 }
 picker.onchange=()=>{world=worlds.find(w=>w.id===picker.value)||null;say('');ui();};
-$('login').onsubmit=async e=>{e.preventDefault();const button=$('login').querySelector('button');button.disabled=true;try{const s=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:config.communityEmail,password:$('password').value})});if(s.user?.id!==uid)throw Error();session=s;authGeneration++;$('password').value='';ui();await loadWorlds();}catch{$('notice').textContent=session?'Anmeldung erfolgreich, Welten konnten nicht geladen werden.':'Anmeldung fehlgeschlagen.';}finally{button.disabled=false;}};
+$('login').onsubmit=async e=>{e.preventDefault();const button=$('login').querySelector('button');button.disabled=true;try{const s=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:config.communityEmail,password:$('password').value})});if(s.user?.id!==uid)throw Error();session=s;authGeneration++;$('password').value='';ui();await loadWorlds();}catch(err){console.error(err);$('notice').textContent=session?'Anmeldung erfolgreich, Welten konnten nicht geladen werden: '+err.message:'Anmeldung fehlgeschlagen.';}finally{button.disabled=false;}};
 $('logout').onclick=async()=>{try{await api('/auth/v1/logout',{method:'POST'});}catch{}session=null;authGeneration++;world=null;worlds=[];say('');ui();};
-$('status').onclick=async()=>{const selected=world;if(!selected?.is_active||!selected.server_address)return;say('Server wird abgefragt …');$('status').disabled=true;try{const r=await fetch('https://api.mcsrvstat.us/3/'+encodeURIComponent(selected.server_address));if(!r.ok)throw Error();const d=await r.json();if(world===selected)say(d.online?'Online · '+(d.players?.online??'?')+'/'+(d.players?.max??'?')+' Spieler'+(d.players?.list?.length?' · '+d.players.list.map(p=>p.name).join(', '):''):'Server offline oder nicht erreichbar.');}catch{if(world===selected)say('Status konnte nicht abgefragt werden.');}finally{if(world===selected)$('status').disabled=false;}};
-$('map').onclick=()=>{try{const url=new URL(world.map_url);if(!['http:','https:'].includes(url.protocol))throw Error();window.open(url.href,'_blank','noopener,noreferrer');}catch{say('BlueMap-Adresse fehlt oder ist ungültig.');}};
+statusButton.onclick=async()=>{const selected=world;if(!selected?.is_active||!selected.server_address)return;say('Server wird abgefragt …');statusButton.disabled=true;try{const r=await fetch('https://api.mcsrvstat.us/3/'+encodeURIComponent(selected.server_address));if(!r.ok)throw Error();const d=await r.json();if(world===selected)say(d.online?'Online · '+(d.players?.online??'?')+'/'+(d.players?.max??'?')+' Spieler'+(d.players?.list?.length?' · '+d.players.list.map(p=>p.name).join(', '):''):'Server offline oder nicht erreichbar.');}catch{if(world===selected)say('Status konnte nicht abgefragt werden.');}finally{if(world===selected)statusButton.disabled=false;}};
+mapButton.onclick=()=>{try{const url=new URL(world.map_url);if(!['http:','https:'].includes(url.protocol))throw Error();window.open(url.href,'_blank','noopener,noreferrer');}catch{say('BlueMap-Adresse fehlt oder ist ungültig.');}};
 const groups={'Organisation':['Server & Community','Wiki'],'Spielwelt':['Bauprojekte','Ideen','Checklisten','Archiv','Marktplatz','Orte','Winteralbum'],'Spieler':['Spielerprofile','Ranglisten','Errungenschaften']};
 let group='Organisation';
 const mainNav=el('div'),subNav=el('div');mainNav.className='main-nav';subNav.className='sub-nav';$('tabs').append(mainNav,subNav);
 const serverPanel=el('section');serverPanel.className='server-panel';
 const serverHeading=el('h4','Server & Online-Spieler');
-serverPanel.append(serverHeading,$('status'),$('map'),$('statusResult'));
+serverPanel.append(serverHeading,statusButton,mapButton,statusOutput);
 function paintNav(){
  mainNav.replaceChildren();subNav.replaceChildren();
  for(const [name,items] of Object.entries(groups)){const b=el('button',name);b.type='button';b.setAttribute('aria-pressed',String(group===name));b.onclick=()=>{group=name;current=items[0];render();};mainNav.append(b);}
