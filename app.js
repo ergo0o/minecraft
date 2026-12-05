@@ -1,7 +1,7 @@
 import {config} from './config.js';
 const $=id=>document.getElementById(id), el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const project='077ca475-d206-4722-ac06-10aaa41bd44e', uid='948c4027-7008-453b-b947-132eed52f50b';
-let session=null, worlds=[], world=null, current='Bauprojekte', generation=0, authGeneration=0;
+let session=null, worlds=[], world=null, current='Server & Community', generation=0, authGeneration=0;
 const field=(key,label,type='text',required=false,options=null)=>({key,label,type,required,options});
 const statuses=[['idea','Idee'],['planned','Geplant'],['in_progress','In Arbeit'],['completed','Abgeschlossen'],['archived','Archiviert']];
 const buildFields=[field('title','Titel','text',true),field('description','Beschreibung','textarea'),field('leader','Projektleitung'),field('created_by','Erstellt von'),field('status','Status','select',true,statuses),field('image_url','Bild-URL','url')];
@@ -44,7 +44,22 @@ $('login').onsubmit=async e=>{e.preventDefault();const button=$('login').querySe
 $('logout').onclick=async()=>{try{await api('/auth/v1/logout',{method:'POST'});}catch{}session=null;authGeneration++;world=null;worlds=[];say('');ui();};
 $('status').onclick=async()=>{const selected=world;if(!selected?.is_active||!selected.server_address)return;say('Server wird abgefragt …');$('status').disabled=true;try{const r=await fetch('https://api.mcsrvstat.us/3/'+encodeURIComponent(selected.server_address));if(!r.ok)throw Error();const d=await r.json();if(world===selected)say(d.online?'Online · '+(d.players?.online??'?')+'/'+(d.players?.max??'?')+' Spieler'+(d.players?.list?.length?' · '+d.players.list.map(p=>p.name).join(', '):''):'Server offline oder nicht erreichbar.');}catch{if(world===selected)say('Status konnte nicht abgefragt werden.');}finally{if(world===selected)$('status').disabled=false;}};
 $('map').onclick=()=>{try{const url=new URL(world.map_url);if(!['http:','https:'].includes(url.protocol))throw Error();window.open(url.href,'_blank','noopener,noreferrer');}catch{say('BlueMap-Adresse fehlt oder ist ungültig.');}};
-for(const name of Object.keys(areas)){const b=el('button',name);b.onclick=()=>{current=name;render();};$('tabs').append(b);}
+const groups={'Organisation':['Server & Community','Wiki'],'Spielwelt':['Bauprojekte','Ideen','Checklisten','Archiv','Marktplatz','Orte','Winteralbum'],'Spieler':['Spielerprofile','Ranglisten','Errungenschaften']};
+let group='Organisation';
+const mainNav=el('div'),subNav=el('div');mainNav.className='main-nav';subNav.className='sub-nav';$('tabs').append(mainNav,subNav);
+const serverPanel=el('section');serverPanel.className='server-panel';
+const serverHeading=el('h4','Server & Online-Spieler');
+serverPanel.append(serverHeading,$('status'),$('map'),$('statusResult'));
+function paintNav(){
+ mainNav.replaceChildren();subNav.replaceChildren();
+ for(const [name,items] of Object.entries(groups)){const b=el('button',name);b.type='button';b.setAttribute('aria-pressed',String(group===name));b.onclick=()=>{group=name;current=items[0];render();};mainNav.append(b);}
+ for(const name of groups[group]){const b=el('button',name);b.type='button';b.setAttribute('aria-pressed',String(current===name));b.onclick=()=>{current=name;render();};subNav.append(b);}
+}
+function communityLinks(w){
+ const box=el('section');box.className='community-links';box.append(el('h4','Community & Kommunikation'));
+ for(const [name,url] of [['Discord',config.discordUrl],['WhatsApp',config.whatsappUrl]]){let valid=false;try{const u=new URL(url);valid=u.protocol==='https:';}catch{}if(valid){const a=el('a',name+' öffnen');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.className='community-link';box.append(a);}else{const p=el('p',name+' · Link noch nicht hinterlegt');box.append(p);}}
+ w.append(box,el('h4','So funktioniert es'),el('p','Wähle oben eine Welt. Rufe den Serverstatus ab, um die aktuelle Spieleranzahl und, sofern verfügbar, die Namen der Online-Spieler zu sehen. BlueMap öffnet die Karte der ausgewählten Welt. Regeln und Erklärungen findest du im Wiki.'));
+}
 const bucket='/storage/v1/object/';
 const safePath=p=>p.split('/').map(encodeURIComponent).join('/');
 async function upload(file,worldId){
@@ -58,8 +73,9 @@ async function showImage(card,path,storage){
 }
 async function render(){
  const run=++generation, name=current, spec=areas[name], selected=world,w=$('workspace');
- w.replaceChildren(el('h3',name));for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.textContent===name));
+ w.replaceChildren(el('h3',name));paintNav();
  if(!session){w.append(el('p','Melde dich an, um Community-Inhalte anzusehen.'));return;}
+ if(name==='Server & Community'){w.append(serverPanel);if(selected){serverHeading.textContent='Server & Online-Spieler · '+selected.name;const address=el('p',selected.server_address?'Serveradresse: '+selected.server_address:'Serveradresse noch nicht hinterlegt.');serverPanel.querySelector('.server-address')?.remove();address.className='server-address';serverHeading.after(address);}else{serverHeading.textContent='Server & Online-Spieler';serverPanel.querySelector('.server-address')?.remove();}communityLinks(w);return;}
  if(!selected){w.append(el('p','Keine Welt geladen.'));return;}
  w.append(el('p',name==='Wiki'?'Projektweit · für beide Welten':selected.name));
  const active=()=>run===generation&&!!session;
